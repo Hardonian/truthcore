@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -713,6 +714,7 @@ def aggregate_verdict(
     expected_engines: list[str] | None = None,
     temporal_store_path: Path | None = None,
     run_id: str | None = None,
+    custom_thresholds: dict[str, Any] | None = None,
 ) -> VerdictResult:
     """Convenience function to aggregate verdict with governance.
 
@@ -723,6 +725,7 @@ def aggregate_verdict(
         expected_engines: List of engine IDs expected to run
         temporal_store_path: Path to temporal findings store
         run_id: Current run ID for temporal tracking
+        custom_thresholds: Optional overrides for the mode's default thresholds
 
     Returns:
         Verdict result with full governance
@@ -740,6 +743,43 @@ def aggregate_verdict(
     # Create thresholds
     mode_enum = Mode(mode)
     thresholds = VerdictThresholds.for_mode(mode_enum)
+
+    if custom_thresholds:
+        overrides: dict[str, Any] = {}
+        scalar_keys = (
+            "max_blockers",
+            "max_highs",
+            "max_total_points",
+            "escalation_threshold_occurrences",
+            "escalation_severity_bump",
+            "require_all_engines_healthy",
+            "min_engines_required",
+        )
+        for key in scalar_keys:
+            if key in custom_thresholds:
+                overrides[key] = custom_thresholds[key]
+        if "category_limits" in custom_thresholds:
+            overrides["category_limits"] = {
+                Category.from_string(str(name)): int(value)
+                for name, value in custom_thresholds["category_limits"].items()
+            }
+        if "severity_weights" in custom_thresholds:
+            overrides["severity_weights"] = {
+                Severity.from_string(str(name)): float(value)
+                for name, value in custom_thresholds["severity_weights"].items()
+            }
+        if "category_weights" in custom_thresholds:
+            weight_config = replace(thresholds.category_weight_config)
+            weight_config.update_weights(
+                {
+                    Category.from_string(str(name)): float(value)
+                    for name, value in custom_thresholds["category_weights"].items()
+                },
+                reviewed_by="truthctl verdict --thresholds",
+                notes="Custom thresholds supplied via CLI",
+            )
+            overrides["category_weight_config"] = weight_config
+        thresholds = replace(thresholds, **overrides)
 
     # Create aggregator with governance
     aggregator = VerdictAggregator(
