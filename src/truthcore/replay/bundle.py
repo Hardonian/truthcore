@@ -233,7 +233,8 @@ class ReplayBundle:
                     verdict_data = json.load(f)
                 if isinstance(verdict_data, dict) and verdict_data.get("mode"):
                     return str(verdict_data["mode"])
-            except Exception:
+            except (OSError, json.JSONDecodeError):
+                # Fall back to manifest profile or default mode if verdict.json is unreadable.
                 pass
         if self.manifest.profile in ("pr", "main", "release"):
             return self.manifest.profile

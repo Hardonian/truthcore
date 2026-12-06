@@ -361,7 +361,8 @@ class SimulationEngine:
                     category = Category.from_string(str(key))
                     merged_weights[category] = float(value)
                 except ValueError:
-                    pass
+                    # Ignore unknown categories in counterfactual simulation input.
+                    continue
             weight_config.update_weights(
                 merged_weights,
                 reviewed_by="truthctl simulate",
