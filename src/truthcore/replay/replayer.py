@@ -182,7 +182,7 @@ class ReplayEngine:
 
         try:
             # Determine mode and profile
-            replay_mode = mode or bundle.manifest.profile or "pr"
+            replay_mode = bundle.resolve_mode(mode)
             replay_profile = profile or bundle.manifest.profile or "default"
 
             # Run the verdict aggregation using bundle inputs

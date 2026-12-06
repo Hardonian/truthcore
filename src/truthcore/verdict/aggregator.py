@@ -770,11 +770,11 @@ def aggregate_verdict(
             }
         if "category_weights" in custom_thresholds:
             weight_config = replace(thresholds.category_weight_config)
+            merged_weights = dict(weight_config.weights)
+            for name, value in custom_thresholds["category_weights"].items():
+                merged_weights[Category.from_string(str(name))] = float(value)
             weight_config.update_weights(
-                {
-                    Category.from_string(str(name)): float(value)
-                    for name, value in custom_thresholds["category_weights"].items()
-                },
+                merged_weights,
                 reviewed_by="truthctl verdict --thresholds",
                 notes="Custom thresholds supplied via CLI",
             )

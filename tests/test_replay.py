@@ -260,6 +260,63 @@ class TestReplayEngine:
             assert (output_dir / "verdict.json").exists()
             assert (output_dir / "verdict.md").exists()
 
+    def test_replay_resolves_mode_from_bundle_meta_not_profile(self):
+        """Test that replay resolves mode from bundle_meta/verdict rather than manifest profile."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+            bundle_dir = tmpdir / "bundle"
+            output_dir = tmpdir / "replay"
+
+            bundle_dir.mkdir()
+            (bundle_dir / "inputs").mkdir()
+            (bundle_dir / "outputs").mkdir()
+
+            manifest = {
+                "run_id": "20260131120000-abc123",
+                "command": "judge",
+                "timestamp": "2026-01-31T12:00:00Z",
+                "truthcore_version": "0.2.0",
+                "truthcore_git_sha": None,
+                "engine_versions": {},
+                "config": {"hash": "abc123", "path": None, "profile": "ui"},
+                "inputs": {"directory": str(bundle_dir / "inputs"), "files": []},
+                "environment": {
+                    "python_version": "3.11.0",
+                    "python_implementation": "CPython",
+                    "os": {"name": "Linux", "release": "5.0"},
+                    "cpu_arch": "x86_64",
+                    "timezone": "UTC",
+                },
+                "cache": {"hit": False, "key": None, "path": None},
+                "execution": {"duration_ms": 1000, "exit_code": 0},
+                "metadata": {},
+            }
+
+            with open(bundle_dir / "run_manifest.json", "w") as f:
+                json.dump(manifest, f)
+            with open(bundle_dir / "bundle_meta.json", "w") as f:
+                json.dump({"mode": "pr", "profile": "ui"}, f)
+            with open(bundle_dir / "outputs" / "readiness.json", "w") as f:
+                json.dump(
+                    {
+                        "version": "0.2.0",
+                        "profile": "ui",
+                        "timestamp": "2026-01-31T12:00:00Z",
+                        "passed": True,
+                        "findings": [],
+                    },
+                    f,
+                )
+
+            bundle = ReplayBundle.load(bundle_dir)
+            result = ReplayEngine().replay(bundle, output_dir)
+
+            assert result.success is True, result.errors
+            verdict_data = json.loads((output_dir / "verdict.json").read_text(encoding="utf-8"))
+            assert verdict_data["mode"] == "pr"
+            assert verdict_data["profile"] == "ui"
+
+
 
 class TestSimulationChanges:
     """Tests for SimulationChanges."""
@@ -403,6 +460,93 @@ class TestSimulationEngine:
             assert result.success is True
             assert (output_dir / "verdict.json").exists()
             assert (output_dir / "verdict.md").exists()
+
+    def test_simulation_resolves_mode_and_merges_category_weights(self):
+        """Test simulation with profile='ui' and category_weights overrides."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+            bundle_dir = tmpdir / "bundle"
+            output_dir = tmpdir / "sim"
+
+            bundle_dir.mkdir()
+            (bundle_dir / "inputs").mkdir()
+            (bundle_dir / "outputs").mkdir()
+
+            manifest = {
+                "run_id": "20260131120000-abc123",
+                "command": "judge",
+                "timestamp": "2026-01-31T12:00:00Z",
+                "truthcore_version": "0.2.0",
+                "truthcore_git_sha": None,
+                "engine_versions": {},
+                "config": {"hash": "abc123", "path": None, "profile": "ui"},
+                "inputs": {"directory": str(bundle_dir / "inputs"), "files": []},
+                "environment": {
+                    "python_version": "3.11.0",
+                    "python_implementation": "CPython",
+                    "os": {"name": "Linux", "release": "5.0"},
+                    "cpu_arch": "x86_64",
+                    "timezone": "UTC",
+                },
+                "cache": {"hit": False, "key": None, "path": None},
+                "execution": {"duration_ms": 1000, "exit_code": 0},
+                "metadata": {},
+            }
+
+            with open(bundle_dir / "run_manifest.json", "w") as f:
+                json.dump(manifest, f)
+            with open(bundle_dir / "bundle_meta.json", "w") as f:
+                json.dump({"mode": "pr", "profile": "ui"}, f)
+            with open(bundle_dir / "outputs" / "readiness.json", "w") as f:
+                json.dump(
+                    {
+                        "version": "0.2.0",
+                        "profile": "ui",
+                        "timestamp": "2026-01-31T12:00:00Z",
+                        "passed": False,
+                        "findings": [
+                            {
+                                "id": "f1",
+                                "severity": "HIGH",
+                                "category": "ui",
+                                "message": "Test finding",
+                            }
+                        ],
+                    },
+                    f,
+                )
+
+            bundle = ReplayBundle.load(bundle_dir)
+            changes = SimulationChanges(
+                thresholds={"max_highs": 10},
+                category_weights={"ui": 0.5},
+            )
+            result = SimulationEngine().simulate(bundle, output_dir, changes)
+
+            assert result.success is True, result.errors
+            assert result.simulated_verdict is not None
+            assert result.simulated_verdict.mode.value == "pr"
+            assert result.simulated_verdict.category_weights_used["ui"] == 0.5
+            assert result.simulated_verdict.category_weights_used["security"] == 2.0
+
+    def test_aggregate_verdict_partial_category_weights_preserves_defaults(self):
+        """Test partial category_weights in custom_thresholds preserves default weights."""
+        from truthcore.verdict.aggregator import aggregate_verdict
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            findings_path = Path(tmpdir) / "readiness.json"
+            findings_path.write_text(
+                json.dumps({"version": "0.2.0", "passed": True, "findings": []}),
+                encoding="utf-8",
+            )
+            verdict = aggregate_verdict(
+                [findings_path],
+                mode="pr",
+                custom_thresholds={"category_weights": {"ui": 0.5}},
+            )
+            assert verdict.category_weights_used["ui"] == 0.5
+            assert verdict.category_weights_used["security"] == 2.0
+
 
 
 class TestContentHash:
