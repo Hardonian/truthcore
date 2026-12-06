@@ -7,7 +7,7 @@ and other configuration without changing the raw inputs.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -267,7 +267,7 @@ class SimulationEngine:
 
         try:
             # Determine mode and profile
-            sim_mode = mode or bundle.manifest.profile or "pr"
+            sim_mode = bundle.resolve_mode(mode)
             sim_profile = profile or bundle.manifest.profile or "default"
 
             # Load original verdict if available
@@ -353,12 +353,22 @@ class SimulationEngine:
                 pass
 
         # Apply category weight changes
-        for key, value in changes.category_weights.items():
-            try:
-                category = Category(key.lower())
-                thresholds.category_weights[category] = value
-            except ValueError:
-                pass
+        if changes.category_weights:
+            weight_config = replace(thresholds.category_weight_config)
+            merged_weights = dict(weight_config.weights)
+            for key, value in changes.category_weights.items():
+                try:
+                    category = Category.from_string(str(key))
+                    merged_weights[category] = float(value)
+                except ValueError:
+                    # Ignore unknown categories in counterfactual simulation input.
+                    continue
+            weight_config.update_weights(
+                merged_weights,
+                reviewed_by="truthctl simulate",
+                notes="Counterfactual simulation weight override",
+            )
+            thresholds = replace(thresholds, category_weight_config=weight_config)
 
         # Apply category limit changes
         for key, value in changes.category_limits.items():

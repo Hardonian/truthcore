@@ -1,0 +1,16 @@
+title = "Truth Core gitleaks configuration"
+
+# Keep every default detection rule. Only suppress files whose entire purpose
+# is to hold synthetic credential-like strings used by secret-detection tests.
+[extend]
+useDefault = true
+
+# gitleaks 8.24.x (gitleaks-action@v3) reads the singular [allowlist] table.
+[allowlist]
+description = "Intentional secret-detection fixtures, not live credentials"
+paths = [
+  '''(?:^|/)evidence-packets/.*\.json$''',
+  '''(?:^|/)examples/run_plan/run_plan_example\.json$''',
+  '''(?:^|/)tests/test_policy\.py$''',
+  '''(?:^|/)tests/test_evidence_golden\.py$''',
+]

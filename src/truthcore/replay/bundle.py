@@ -58,6 +58,7 @@ class ReplayBundle:
     outputs_dir: Path
     evidence_manifest: EvidenceManifest | None = None
     allowlist: set[str] = field(default_factory=lambda: DEFAULT_ALLOWLIST.copy())
+    bundle_meta: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def load(cls, bundle_dir: Path) -> ReplayBundle:
@@ -121,6 +122,15 @@ class ReplayBundle:
         if evidence_path.exists():
             evidence_manifest = EvidenceManifest.from_json(evidence_path)
 
+        # Load bundle metadata if present
+        bundle_meta: dict[str, Any] = {}
+        meta_path = bundle_dir / "bundle_meta.json"
+        if meta_path.exists():
+            with open(meta_path, encoding="utf-8") as f:
+                loaded_meta = json.load(f)
+            if isinstance(loaded_meta, dict):
+                bundle_meta = loaded_meta
+
         return cls(
             bundle_dir=bundle_dir,
             manifest=manifest,
@@ -128,6 +138,7 @@ class ReplayBundle:
             config_dir=bundle_dir / "config",
             outputs_dir=bundle_dir / "outputs",
             evidence_manifest=evidence_manifest,
+            bundle_meta=bundle_meta,
         )
 
     def verify_integrity(self, public_key: bytes | None = None) -> VerificationResult:
@@ -147,9 +158,18 @@ class ReplayBundle:
                 signature_valid=None,
             )
 
+        verify_root = self.bundle_dir
+        if (
+            self.outputs_dir.exists()
+            and self.evidence_manifest.entries
+            and not all((self.bundle_dir / e.path).exists() for e in self.evidence_manifest.entries)
+            and all((self.outputs_dir / e.path).exists() for e in self.evidence_manifest.entries)
+        ):
+            verify_root = self.outputs_dir
+
         verifier = BundleVerifier(public_key=public_key)
         return verifier.verify(
-            self.bundle_dir,
+            verify_root,
             manifest_path=self.bundle_dir / "evidence.manifest.json",
             signature_path=self.bundle_dir / "evidence.sig",
         )
@@ -197,6 +217,28 @@ class ReplayBundle:
             if f.is_file() and f.name not in ("evidence.manifest.json", "evidence.sig"):
                 files.append(f)
         return sorted(files)
+
+    def resolve_mode(self, mode_override: str | None = None) -> str:
+        """Resolve execution mode from override, bundle metadata, verdict, or default."""
+        if mode_override:
+            return mode_override
+        if isinstance(self.bundle_meta, dict) and self.bundle_meta.get("mode"):
+            return str(self.bundle_meta["mode"])
+        if isinstance(self.manifest.metadata, dict) and self.manifest.metadata.get("mode"):
+            return str(self.manifest.metadata["mode"])
+        verdict_path = self.outputs_dir / "verdict.json"
+        if verdict_path.exists():
+            try:
+                with open(verdict_path, encoding="utf-8") as f:
+                    verdict_data = json.load(f)
+                if isinstance(verdict_data, dict) and verdict_data.get("mode"):
+                    return str(verdict_data["mode"])
+            except (OSError, json.JSONDecodeError):
+                # Fall back to manifest profile or default mode if verdict.json is unreadable.
+                pass
+        if self.manifest.profile in ("pr", "main", "release"):
+            return self.manifest.profile
+        return "pr"
 
     def to_dict(self) -> dict[str, Any]:
         """Convert bundle info to dictionary."""

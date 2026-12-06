@@ -1221,7 +1221,7 @@ def replay(
                 click.echo("✅ Bundle integrity verified")
 
         # Run replay
-        click.echo(f"\nReplaying with mode={mode or replay_bundle.manifest.profile or 'pr'}...")
+        click.echo(f"\nReplaying with mode={replay_bundle.resolve_mode(mode)}...")
         engine = ReplayEngine(strict=strict)
         result = engine.replay(
             bundle=replay_bundle,
