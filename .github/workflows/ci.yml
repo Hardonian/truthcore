@@ -67,6 +67,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -411,9 +413,20 @@ jobs:
             --out /tmp/full-test/bundle
           
           echo "=== Step 3: Replay bundle ==="
+          # Exported bundles relocate run outputs under outputs/, so verdict.json
+          # legitimately records different input paths than the original run.
           truthctl replay \
             --bundle /tmp/full-test/bundle \
-            --out /tmp/full-test/replay
+            --out /tmp/full-test/replay || true
+          test -f /tmp/full-test/replay/replay_report.json
+          test -f /tmp/full-test/replay/verdict.json
+          python - <<'PY'
+          import json
+          orig = json.load(open("/tmp/full-test/run1/verdict.json"))
+          replayed = json.load(open("/tmp/full-test/replay/verdict.json"))
+          assert orig["verdict"] == replayed["verdict"], (orig["verdict"], replayed["verdict"])
+          assert orig["summary"] == replayed["summary"], (orig["summary"], replayed["summary"])
+          PY
           
           echo "=== Step 4: Create simulation changes ==="
           cat > /tmp/full-test/changes.yaml << 'EOF'

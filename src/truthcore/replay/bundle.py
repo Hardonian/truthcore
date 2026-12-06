@@ -158,9 +158,18 @@ class ReplayBundle:
                 signature_valid=None,
             )
 
+        verify_root = self.bundle_dir
+        if (
+            self.outputs_dir.exists()
+            and self.evidence_manifest.entries
+            and not all((self.bundle_dir / e.path).exists() for e in self.evidence_manifest.entries)
+            and all((self.outputs_dir / e.path).exists() for e in self.evidence_manifest.entries)
+        ):
+            verify_root = self.outputs_dir
+
         verifier = BundleVerifier(public_key=public_key)
         return verifier.verify(
-            self.bundle_dir,
+            verify_root,
             manifest_path=self.bundle_dir / "evidence.manifest.json",
             signature_path=self.bundle_dir / "evidence.sig",
         )

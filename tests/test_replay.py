@@ -97,6 +97,52 @@ class TestBundleExporter:
             assert (bundle_dir / "outputs" / "readiness.json").exists()
             assert (bundle_dir / "outputs" / "verdict.json").exists()
 
+    def test_verify_integrity_on_exported_bundle_with_run_manifest(self):
+        """Test verify_integrity works when evidence.manifest.json was generated in run_dir."""
+        from truthcore.provenance.manifest import EvidenceManifest
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+            run_dir = tmpdir / "run"
+            inputs_dir = tmpdir / "inputs"
+            bundle_dir = tmpdir / "bundle"
+            run_dir.mkdir()
+            inputs_dir.mkdir()
+
+            with open(run_dir / "readiness.json", "w") as f:
+                json.dump({"passed": True, "findings": []}, f)
+
+            evidence_manifest = EvidenceManifest.generate(run_dir)
+            evidence_manifest.write_json(run_dir / "evidence.manifest.json")
+
+            with open(run_dir / "run_manifest.json", "w") as f:
+                json.dump(
+                    {
+                        "run_id": "20260131120000-abc123",
+                        "command": "judge",
+                        "timestamp": "2026-01-31T12:00:00Z",
+                        "truthcore_version": "0.2.0",
+                        "config": {"hash": "abc123", "profile": "ui"},
+                        "inputs": {"directory": str(inputs_dir), "files": []},
+                        "execution": {"duration_ms": 1000, "exit_code": 0},
+                        "cache": {"hit": False, "key": None, "path": None},
+                        "environment": {},
+                        "metadata": {},
+                    },
+                    f,
+                )
+
+            bundle = BundleExporter().export(
+                run_dir=run_dir,
+                original_inputs_dir=inputs_dir,
+                out_bundle_dir=bundle_dir,
+                profile="ui",
+                mode="pr",
+            )
+            verification = bundle.verify_integrity()
+            assert verification.valid is True, verification.errors
+            assert verification.files_missing == []
+
     def test_load_bundle(self):
         """Test loading a replay bundle."""
         with tempfile.TemporaryDirectory() as tmpdir:
