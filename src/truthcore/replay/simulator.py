@@ -350,7 +350,8 @@ class SimulationEngine:
                 severity = SeverityLevel(key.upper())
                 thresholds.severity_weights[severity] = value
             except ValueError:
-                pass
+                # Ignore unknown severity names in counterfactual simulation input.
+                continue
 
         # Apply category weight changes
         if changes.category_weights:
